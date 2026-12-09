@@ -1,0 +1,41 @@
+# Deploys the official web build named in VERSION to GitHub Pages.
+# The build is downloaded at deploy time because its .wasm is over GitHub's 100 MB file limit.
+# Needs Settings -> Pages -> Source: GitHub Actions.
+name: Deploy official web build
+on:
+  push:
+    branches: [gh-pages]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the release's web build
+        run: |
+          set -eu
+          app=$(cut -d' ' -f1 VERSION); ver=$(cut -d' ' -f2 VERSION)
+          curl -fsSL -o web.zip "https://github.com/storytold/$app/releases/download/v$ver/$app-web-$ver.zip"
+          curl -fsSL -o SHA256SUMS.txt "https://github.com/storytold/$app/releases/download/v$ver/SHA256SUMS.txt"
+          want=$(awk -v f="$app-web-$ver.zip" '$2 == f {print $1}' SHA256SUMS.txt)
+          [ -n "$want" ] && echo "$want  web.zip" | sha256sum -c -
+          unzip -q web.zip -d out
+          src=$(dirname "$(find out -maxdepth 2 -name index.html | head -1)")
+          mv "$src" site
+          if [ -d site/snippets ] && [ ! -d site/app/snippets ] && grep -qs "./snippets/" site/app/*.js; then cp -r site/snippets site/app/; fi
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
